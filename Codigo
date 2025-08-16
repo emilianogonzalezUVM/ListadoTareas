@@ -1,0 +1,121 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Lista de Tareas',
+      debugShowCheckedModeBanner: false,
+      home: const ListaTareasPage(),
+    );
+  }
+}
+
+class ListaTareasPage extends StatefulWidget {
+  const ListaTareasPage({super.key});
+  @override
+  State<ListaTareasPage> createState() => _ListaTareasPageState();
+}
+
+class _ListaTareasPageState extends State<ListaTareasPage> {
+  final _tituloCtrl = TextEditingController();
+  final _tareasRef = FirebaseFirestore.instance.collection('tareas');
+
+  void _dialogNuevaTarea() {
+    _tituloCtrl.clear();
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Nueva tarea'),
+        content: TextField(
+          controller: _tituloCtrl,
+          decoration: const InputDecoration(labelText: 'Título'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          ElevatedButton(
+            onPressed: () async {
+              final t = _tituloCtrl.text.trim();
+              if (t.isNotEmpty) {
+                await _tareasRef.add({'titulo': t, 'creada': FieldValue.serverTimestamp()});
+              }
+              if (mounted) Navigator.pop(context);
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editarTarea(String id, String actual) async {
+    _tituloCtrl.text = actual;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Editar tarea'),
+        content: TextField(controller: _tituloCtrl),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          ElevatedButton(
+            onPressed: () async {
+              final nuevo = _tituloCtrl.text.trim();
+              if (nuevo.isNotEmpty) await _tareasRef.doc(id).update({'titulo': nuevo});
+              if (mounted) Navigator.pop(context);
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Lista de Tareas')),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: _tareasRef.orderBy('creada', descending: true).snapshots(),
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final docs = snap.data?.docs ?? [];
+          if (docs.isEmpty) return const Center(child: Text('Sin tareas. Agrega la primera.'));
+          return ListView.separated(
+            itemCount: docs.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (_, i) {
+              final d = docs[i];
+              final data = d.data() as Map<String, dynamic>;
+              final titulo = data['titulo']?.toString() ?? '(sin título)';
+              return ListTile(
+                title: Text(titulo),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(icon: const Icon(Icons.edit), onPressed: () => _editarTarea(d.id, titulo)),
+                    IconButton(icon: const Icon(Icons.delete), onPressed: () => _tareasRef.doc(d.id).delete()),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _dialogNuevaTarea,
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
